@@ -12,6 +12,15 @@ const redisConnection = {
 };
 
 /**
+ * Workers use a blocking Redis connection; ioredis must not retry every command.
+ * BullMQ sets this when you pass connection to Worker.
+ */
+const workerConnection = {
+  ...redisConnection,
+  maxRetriesPerRequest: null,
+};
+
+/**
  * One-off connection check at startup (Step 2).
  * BullMQ will open its own connections when we add Queue/Worker later.
  */
@@ -28,5 +37,6 @@ async function verifyRedisConnection(processLabel) {
 
 module.exports = {
   redisConnection,
+  workerConnection,
   verifyRedisConnection,
 };
