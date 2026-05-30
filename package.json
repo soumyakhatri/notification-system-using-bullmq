@@ -1,0 +1,18 @@
+{
+  "name": "bullmq-notification-system",
+  "version": "1.0.0",
+  "description": "Hands-on notification service for learning BullMQ",
+  "main": "src/api/server.js",
+  "scripts": {
+    "start:api": "node src/api/server.js",
+    "start:worker": "node src/worker/notification.worker.js"
+  },
+  "keywords": ["bullmq", "redis", "notifications"],
+  "license": "MIT",
+  "dependencies": {
+    "bullmq": "^5.34.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "ioredis": "^5.4.2"
+  }
+}
