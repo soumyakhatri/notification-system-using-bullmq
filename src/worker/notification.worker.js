@@ -26,6 +26,7 @@ async function processNotification(job) {
 }
 
 async function start() {
+  //verifyRedisConnection functionis only a startup health check.
   await verifyRedisConnection('worker');
 
   const worker = new Worker(QUEUE_NAME, processNotification, {

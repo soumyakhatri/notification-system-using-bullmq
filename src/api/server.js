@@ -48,6 +48,7 @@ app.post('/notifications', async (req, res) => {
 });
 
 async function start() {
+  //verifyRedisConnection functionis only a startup health check.
   await verifyRedisConnection('api');
   app.listen(PORT, () => {
     console.log(`API listening on http://localhost:${PORT}`);
