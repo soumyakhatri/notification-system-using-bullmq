@@ -1,6 +1,6 @@
 /**
- * Express API (Producer) — Phase 1
- * Step 3: enqueue notification jobs via BullMQ Queue.
+ * Express API (Producer + job status reads)
+ * Phase 2 Step 2: GET /notifications/:jobId — track job state in Redis.
  */
 require('dotenv').config();
 const express = require('express');
@@ -9,6 +9,7 @@ const {
   notificationQueue,
   QUEUE_NAME,
 } = require('../queues/notification.queue');
+const { formatJobForApi } = require('../jobs/format-job-response');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -44,7 +45,28 @@ app.post('/notifications', async (req, res) => {
     jobId: job.id,
     queue: QUEUE_NAME,
     status: 'queued',
+    trackUrl: `/notifications/${job.id}`,
   });
+});
+
+/**
+ * Read job state from Redis via BullMQ (same Queue connection as producer).
+ */
+app.get('/notifications/:jobId', async (req, res) => {
+  const { jobId } = req.params;
+
+  const job = await notificationQueue.getJob(jobId);
+
+  if (!job) {
+    return res.status(404).json({
+      error: 'Job not found',
+      jobId,
+      hint: 'Job may have been removed from Redis or the id is invalid',
+    });
+  }
+
+  const payload = await formatJobForApi(job);
+  res.json(payload);
 });
 
 async function start() {
