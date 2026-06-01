@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Notification job tracker</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: system-ui, -apple-system, sans-serif;
+        max-width: 32rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        line-height: 1.5;
+        color: #1a1a1a;
+      }
+
+      h1 {
+        font-size: 1.25rem;
+        margin-bottom: 0.25rem;
+      }
+
+      p.subtitle {
+        margin-top: 0;
+        color: #555;
+        font-size: 0.9rem;
+      }
+
+      form {
+        display: grid;
+        gap: 0.75rem;
+        margin-bottom: 1.5rem;
+      }
+
+      label {
+        display: grid;
+        gap: 0.25rem;
+        font-size: 0.85rem;
+        font-weight: 600;
+      }
+
+      input {
+        font: inherit;
+        padding: 0.5rem 0.65rem;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+      }
+
+      button {
+        font: inherit;
+        padding: 0.6rem 1rem;
+        border: none;
+        border-radius: 6px;
+        background: #2563eb;
+        color: #fff;
+        cursor: pointer;
+        font-weight: 600;
+      }
+
+      button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+
+      .status-card {
+        border: 1px solid #e5e5e5;
+        border-radius: 8px;
+        padding: 1rem;
+        background: #fafafa;
+      }
+
+      .status-card.idle {
+        color: #666;
+      }
+
+      .status-card.live {
+        border-color: #93c5fd;
+        background: #eff6ff;
+      }
+
+      .status-card.success {
+        border-color: #86efac;
+        background: #f0fdf4;
+      }
+
+      .status-card.error {
+        border-color: #fca5a5;
+        background: #fef2f2;
+      }
+
+      .state-badge {
+        display: inline-block;
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 0.15rem 0.45rem;
+        border-radius: 4px;
+        background: #dbeafe;
+        color: #1d4ed8;
+        margin-bottom: 0.5rem;
+      }
+
+      .meta {
+        font-size: 0.85rem;
+        color: #444;
+        margin: 0.25rem 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Notification job tracker</h1>
+    <p class="subtitle">
+      Submit a job, then watch live updates via Server-Sent Events. Open via
+      <a href="http://localhost:3000/">http://localhost:3000/</a> (recommended).
+    </p>
+
+    <form id="form">
+      <label>
+        User ID
+        <input name="userId" value="user-123" required />
+      </label>
+      <label>
+        Channel
+        <input name="channel" value="email" required />
+      </label>
+      <label>
+        Message
+        <input name="message" value="Hello from SSE demo" required />
+      </label>
+      <button type="submit" id="submitBtn">Send notification</button>
+    </form>
+
+    <div id="statusCard" class="status-card idle">
+      <div id="stateBadge" class="state-badge" hidden></div>
+      <div id="statusText">Idle — submit a notification to start.</div>
+      <p id="metaText" class="meta" hidden></p>
+    </div>
+
+    <script>
+      // Same origin when served by the API; otherwise target port 3000 on this host.
+      const API =
+        window.location.port === '3000'
+          ? ''
+          : `${window.location.protocol}//${window.location.hostname}:3000`;
+
+      const form = document.getElementById('form');
+      const submitBtn = document.getElementById('submitBtn');
+      const statusCard = document.getElementById('statusCard');
+      const stateBadge = document.getElementById('stateBadge');
+      const statusText = document.getElementById('statusText');
+      const metaText = document.getElementById('metaText');
+
+      let eventSource = null;
+
+      function setCardVariant(variant) {
+        statusCard.className = `status-card ${variant}`;
+      }
+
+      function closeStream() {
+        if (eventSource) {
+          eventSource.close();
+          eventSource = null;
+        }
+      }
+
+      function renderJob(job) {
+        stateBadge.hidden = false;
+        stateBadge.textContent = job.state;
+        statusText.textContent = job.stateDescription;
+
+        const parts = [`Job ${job.jobId}`];
+        if (job.processedAt) parts.push(`processed ${job.processedAt}`);
+        if (job.finishedAt) parts.push(`finished ${job.finishedAt}`);
+        metaText.hidden = false;
+        metaText.textContent = parts.join(' · ');
+      }
+
+      function watchJob(jobId) {
+        // Close any existing stream to prevent duplicate connections.
+        closeStream();
+
+        setCardVariant('live');
+        statusText.textContent = 'Connecting to live stream…';
+
+        // Open a new stream to the API.
+        // It sends a long-lived GET request and keeps the connection open until the job is completed or failed or the client disconnects.
+        eventSource = new EventSource(`${API}/notifications/${jobId}/stream`);
+
+        eventSource.addEventListener('job-update', (event) => {
+          const job = JSON.parse(event.data);
+          renderJob(job);
+        });
+
+        eventSource.addEventListener('done', (event) => {
+          const job = JSON.parse(event.data);
+          renderJob(job);
+
+          if (job.state === 'completed') {
+            setCardVariant('success');
+            statusText.textContent = 'Notification sent successfully!';
+          } else {
+            setCardVariant('error');
+            statusText.textContent = `Failed: ${job.failedReason ?? 'unknown error'}`;
+          }
+
+          closeStream();
+          submitBtn.disabled = false;
+        });
+
+        eventSource.onerror = () => {
+          setCardVariant('error');
+          statusText.textContent = 'Lost connection to the job stream.';
+          closeStream();
+          submitBtn.disabled = false;
+        };
+      }
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+
+        // Close any existing stream to prevent duplicate connections.
+        closeStream();
+        submitBtn.disabled = true;
+        setCardVariant('live');
+        stateBadge.hidden = true;
+        metaText.hidden = true;
+        statusText.textContent = 'Enqueueing job…';
+
+        const body = {
+          userId: form.userId.value.trim(),
+          channel: form.channel.value.trim(),
+          message: form.message.value.trim(),
+        };
+
+        try {
+          // Send the job to the API.
+          const res = await fetch(`${API}/notifications`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error ?? 'Failed to enqueue job');
+          }
+
+          const { jobId } = await res.json();
+          watchJob(jobId);
+        } catch (err) {
+          setCardVariant('error');
+          statusText.textContent = err.message;
+          submitBtn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>

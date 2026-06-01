@@ -1,8 +1,10 @@
 /**
- * Express API (Producer + job status reads)
+ * Express API (Producer + job status reads + SSE stream)
  * Phase 2 Step 2: GET /notifications/:jobId — track job state in Redis.
+ * Phase 2 Step 3: GET /notifications/:jobId/stream — live updates via SSE.
  */
 require('dotenv').config();
+const path = require('path');
 const express = require('express');
 const { verifyRedisConnection } = require('../config/redis');
 const {
@@ -10,11 +12,36 @@ const {
   QUEUE_NAME,
 } = require('../queues/notification.queue');
 const { formatJobForApi } = require('../jobs/format-job-response');
+const {
+  initSseResponse,
+  sendSse,
+  subscribe,
+  getJobPayload,
+  queueEvents,
+} = require('../events/notification.queue-events');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+/** Allow local dev UIs (Live Server, file:// via null origin, etc.) */
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+
+  next();
+});
+
 app.use(express.json());
+app.use(express.static(path.join(__dirname, '../../public')));
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'notification-api' });
@@ -46,6 +73,7 @@ app.post('/notifications', async (req, res) => {
     queue: QUEUE_NAME,
     status: 'queued',
     trackUrl: `/notifications/${job.id}`,
+    streamUrl: `/notifications/${job.id}/stream`,
   });
 });
 
@@ -69,13 +97,55 @@ app.get('/notifications/:jobId', async (req, res) => {
   res.json(payload);
 });
 
+/**
+ * SSE stream: push job state updates until completed or failed.
+ */
+app.get('/notifications/:jobId/stream', async (req, res) => {
+  const { jobId } = req.params;
+
+  const job = await notificationQueue.getJob(jobId);
+  if (!job) {
+    return res.status(404).json({
+      error: 'Job not found',
+      jobId,
+    });
+  }
+
+  initSseResponse(res);
+  subscribe(jobId, res);
+
+  const initial = await getJobPayload(jobId);
+  sendSse(res, 'job-update', initial);
+
+  if (initial.state === 'completed' || initial.state === 'failed') {
+    sendSse(res, 'done', initial);
+    return res.end();
+  }
+
+  const heartbeat = setInterval(() => {
+    res.write(': ping\n\n');
+  }, 15000);
+
+  req.on('close', () => clearInterval(heartbeat));
+});
+
 async function start() {
-  //verifyRedisConnection functionis only a startup health check.
   await verifyRedisConnection('api');
+  await queueEvents.waitUntilReady();
+
   app.listen(PORT, () => {
     console.log(`API listening on http://localhost:${PORT}`);
+    console.log(`UI available at http://localhost:${PORT}/`);
   });
 }
+
+async function shutdown() {
+  await queueEvents.close();
+  process.exit(0);
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 
 start().catch((err) => {
   console.error('[api] Failed to start:', err.message);
