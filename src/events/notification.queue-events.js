@@ -81,11 +81,12 @@ queueEvents.on('active', async ({ jobId }) => {
 });
 
 queueEvents.on('completed', async ({ jobId }) => {
-  const payload = await pushJobUpdate(jobId);
-  if (payload) {
-    broadcast(jobId, 'done', payload);
-    closeClients(jobId);
-  }
+  const payload = await getJobPayload(jobId);
+  if (!payload) return;
+  // Send the job to all the clients that are subscribed to the job
+  broadcast(jobId, 'done', payload);
+  // Close all the clients that are subscribed to the job
+  closeClients(jobId);
 });
 
 queueEvents.on('failed', async ({ jobId }) => {
