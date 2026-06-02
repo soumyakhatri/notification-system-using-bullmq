@@ -9,10 +9,11 @@ const { QUEUE_NAME } = require('../queues/queue-names');
 const { describeJobState } = require('../jobs/job-states');
 
 /**
- * BullMQ calls this once per job. Return = success; throw = failure (Phase 2+).
+ * BullMQ calls this once per job.
+ * Return normally → completed. throw → failed (Phase 2 Step 3).
  */
 async function processNotification(job) {
-  const { userId, channel, message } = job.data;
+  const { userId, channel, message, simulateFailure } = job.data;
 
   // While this function runs, BullMQ considers the job "active"
   const state = await job.getState();
@@ -26,6 +27,12 @@ async function processNotification(job) {
 
   // Simulate slow delivery (SMTP, push provider, etc.)
   await new Promise((resolve) => setTimeout(resolve, 500));
+
+  if (simulateFailure) {
+    throw new Error(
+      `Simulated ${channel} delivery failure for user ${userId} (provider timeout)`
+    );
+  }
 
   console.log(
     `[worker] ✓ ${channel} notification delivered to ${userId}: "${message}"`

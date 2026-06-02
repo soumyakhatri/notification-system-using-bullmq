@@ -52,7 +52,7 @@ app.get('/health', (req, res) => {
  * Does NOT send the notification — that is the Worker's job (Step 4).
  */
 app.post('/notifications', async (req, res) => {
-  const { userId, channel, message } = req.body;
+  const { userId, channel, message, simulateFailure } = req.body;
 
   if (!userId || !channel || !message) {
     return res.status(400).json({
@@ -60,11 +60,19 @@ app.post('/notifications', async (req, res) => {
     });
   }
 
-  const job = await notificationQueue.add('send-notification', {
-    userId,
-    channel,
-    message,
-  });
+  const job = await notificationQueue.add(
+    'send-notification',
+    {
+      userId,
+      channel,
+      message,
+      simulateFailure: Boolean(simulateFailure),
+    },
+    {
+      // One attempt only until Phase 3 (retries). Failed jobs stay failed.
+      attempts: 1,
+    }
+  );
 
   console.log(`[api] Enqueued job ${job.id} on queue "${QUEUE_NAME}"`);
 
