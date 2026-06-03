@@ -31,8 +31,14 @@ async function formatJobForApi(job) {
   }
 
   if (state === 'delayed') {
-    response.retryInMs =
+    const delayMs =
       typeof job.delay === 'number' ? job.delay : job.opts?.backoff?.delay;
+    response.retryInMs = delayMs;
+    response.scheduled =
+      Boolean(job.data?.scheduled) || Boolean(job.opts?.delay);
+    if (delayMs) {
+      response.runAt = new Date(Date.now() + delayMs).toISOString();
+    }
   }
 
   if (state === 'failed' && job.failedReason) {

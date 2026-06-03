@@ -16,6 +16,7 @@ const {
   getJobRetryOptions,
   isValidBackoffType,
 } = require('../jobs/retry-options');
+const { parseScheduleDelay } = require('../jobs/delay-options');
 const {
   initSseResponse,
   sendSse,
@@ -56,7 +57,14 @@ app.get('/health', (req, res) => {
  * Does NOT send the notification — that is the Worker's job (Step 4).
  */
 app.post('/notifications', async (req, res) => {
-  const { userId, channel, message, simulateFailure, backoffType } = req.body;
+  const {
+    userId,
+    channel,
+    message,
+    simulateFailure,
+    backoffType,
+    delayInSeconds,
+  } = req.body;
 
   if (!userId || !channel || !message) {
     return res.status(400).json({
@@ -70,7 +78,17 @@ app.post('/notifications', async (req, res) => {
     });
   }
 
+  const parsedDelay = parseScheduleDelay(delayInSeconds);
+  if (parsedDelay.error) {
+    return res.status(400).json({ error: parsedDelay.error });
+  }
+
   const retryOptions = getJobRetryOptions(backoffType);
+  const jobOptions = { ...retryOptions };
+
+  if (parsedDelay.delayMs > 0) {
+    jobOptions.delay = parsedDelay.delayMs;
+  }
 
   const job = await notificationQueue.add(
     'send-notification',
@@ -79,20 +97,28 @@ app.post('/notifications', async (req, res) => {
       channel,
       message,
       simulateFailure: Boolean(simulateFailure),
+      scheduled: parsedDelay.delayMs > 0,
     },
-    retryOptions
+    jobOptions
   );
 
+  const runAt =
+    parsedDelay.delayMs > 0
+      ? new Date(Date.now() + parsedDelay.delayMs).toISOString()
+      : null;
+
   console.log(
-    `[api] Enqueued job ${job.id} (attempts: ${retryOptions.attempts}, backoff: ${retryOptions.backoff.type})`
+    `[api] Enqueued job ${job.id} (attempts: ${retryOptions.attempts}, backoff: ${retryOptions.backoff.type}${runAt ? `, runs at ${runAt}` : ''})`
   );
 
   res.status(202).json({
     jobId: job.id,
     queue: QUEUE_NAME,
-    status: 'queued',
+    status: parsedDelay.delayMs > 0 ? 'scheduled' : 'queued',
     maxAttempts: retryOptions.attempts,
     backoff: retryOptions.backoff,
+    delayMs: parsedDelay.delayMs || undefined,
+    runAt: runAt || undefined,
     trackUrl: `/notifications/${job.id}`,
     streamUrl: `/notifications/${job.id}/stream`,
   });
@@ -138,7 +164,10 @@ app.get('/notifications/:jobId/stream', async (req, res) => {
   const initial = await getJobPayload(jobId);
   sendSse(res, 'job-update', initial);
 
-  if (initial.state === 'completed' || initial.state === 'failed') {
+  if (
+    initial.state === 'completed' ||
+    initial.state === 'failed'
+  ) {
     sendSse(res, 'done', initial);
     return res.end();
   }

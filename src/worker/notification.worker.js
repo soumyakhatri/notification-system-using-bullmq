@@ -26,9 +26,13 @@ async function processNotification(job) {
     job.attemptsMade > 0
       ? ` (retry after ${job.opts.backoff?.type ?? 'default'} backoff)`
       : '';
+  const scheduleNote =
+    job.data?.scheduled && job.attemptsMade === 0
+      ? ` (was scheduled ${job.opts.delay}ms delay)`
+      : '';
 
   console.log(
-    `[worker] Processing job ${job.id} (${job.name}) for user ${userId} — attempt ${attempt}/${job.opts.attempts}${retryNote}`
+    `[worker] Processing job ${job.id} (${job.name}) for user ${userId} — attempt ${attempt}/${job.opts.attempts}${scheduleNote}${retryNote}`
   );
 
   // Simulate slow delivery (SMTP, push provider, etc.)
