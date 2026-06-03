@@ -78,6 +78,11 @@ queueEvents.on('waiting', async ({ jobId }) => {
   await pushJobUpdate(jobId);
 });
 
+/** Job is waiting out a retry delay (backoff) before the next attempt */
+queueEvents.on('delayed', async ({ jobId }) => {
+  await pushJobUpdate(jobId);
+});
+
 queueEvents.on('active', async ({ jobId }) => {
   await pushJobUpdate(jobId);
 });

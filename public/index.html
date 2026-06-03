@@ -234,7 +234,8 @@
           userId: form.userId.value.trim(),
           channel: form.channel.value.trim(),
           message: form.message.value.trim(),
-          simulateFailure: true // Simulate a failure for testing
+          simulateFailure: true, // Simulate a failure for testing
+          backoffType: 'exponential', // Use exponential backoff for testing
         };
 
         try {

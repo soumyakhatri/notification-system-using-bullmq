@@ -26,6 +26,15 @@ async function formatJobForApi(job) {
       : null,
   };
 
+  if (job.opts?.backoff) {
+    response.backoff = job.opts.backoff;
+  }
+
+  if (state === 'delayed') {
+    response.retryInMs =
+      typeof job.delay === 'number' ? job.delay : job.opts?.backoff?.delay;
+  }
+
   if (state === 'failed' && job.failedReason) {
     response.failedReason = job.failedReason;
   }

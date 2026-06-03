@@ -12,7 +12,10 @@ const {
   QUEUE_NAME,
 } = require('../queues/notification.queue');
 const { formatJobForApi } = require('../jobs/format-job-response');
-const { DEFAULT_JOB_RETRY } = require('../jobs/retry-options');
+const {
+  getJobRetryOptions,
+  isValidBackoffType,
+} = require('../jobs/retry-options');
 const {
   initSseResponse,
   sendSse,
@@ -53,13 +56,21 @@ app.get('/health', (req, res) => {
  * Does NOT send the notification — that is the Worker's job (Step 4).
  */
 app.post('/notifications', async (req, res) => {
-  const { userId, channel, message, simulateFailure } = req.body;
+  const { userId, channel, message, simulateFailure, backoffType } = req.body;
 
   if (!userId || !channel || !message) {
     return res.status(400).json({
       error: 'userId, channel, and message are required',
     });
   }
+
+  if (!isValidBackoffType(backoffType)) {
+    return res.status(400).json({
+      error: 'backoffType must be "fixed" or "exponential"',
+    });
+  }
+
+  const retryOptions = getJobRetryOptions(backoffType);
 
   const job = await notificationQueue.add(
     'send-notification',
@@ -69,18 +80,19 @@ app.post('/notifications', async (req, res) => {
       message,
       simulateFailure: Boolean(simulateFailure),
     },
-    DEFAULT_JOB_RETRY
+    retryOptions
   );
 
   console.log(
-    `[api] Enqueued job ${job.id} on queue "${QUEUE_NAME}" (max attempts: ${DEFAULT_JOB_RETRY.attempts})`
+    `[api] Enqueued job ${job.id} (attempts: ${retryOptions.attempts}, backoff: ${retryOptions.backoff.type})`
   );
 
   res.status(202).json({
     jobId: job.id,
     queue: QUEUE_NAME,
     status: 'queued',
-    maxAttempts: DEFAULT_JOB_RETRY.attempts,
+    maxAttempts: retryOptions.attempts,
+    backoff: retryOptions.backoff,
     trackUrl: `/notifications/${job.id}`,
     streamUrl: `/notifications/${job.id}/stream`,
   });

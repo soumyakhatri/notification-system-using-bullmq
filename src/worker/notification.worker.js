@@ -21,8 +21,14 @@ async function processNotification(job) {
     `[worker] Job ${job.id} state=${state} — ${describeJobState(state)}`
   );
 
+  const attempt = job.attemptsMade + 1;
+  const retryNote =
+    job.attemptsMade > 0
+      ? ` (retry after ${job.opts.backoff?.type ?? 'default'} backoff)`
+      : '';
+
   console.log(
-    `[worker] Processing job ${job.id} (${job.name}) for user ${userId} — attempt ${job.attemptsMade + 1}/${job.opts.attempts}`
+    `[worker] Processing job ${job.id} (${job.name}) for user ${userId} — attempt ${attempt}/${job.opts.attempts}${retryNote}`
   );
 
   // Simulate slow delivery (SMTP, push provider, etc.)
