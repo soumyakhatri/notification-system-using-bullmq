@@ -12,6 +12,7 @@ const {
   QUEUE_NAME,
 } = require('../queues/notification.queue');
 const { formatJobForApi } = require('../jobs/format-job-response');
+const { DEFAULT_JOB_RETRY } = require('../jobs/retry-options');
 const {
   initSseResponse,
   sendSse,
@@ -68,18 +69,18 @@ app.post('/notifications', async (req, res) => {
       message,
       simulateFailure: Boolean(simulateFailure),
     },
-    {
-      // One attempt only until Phase 3 (retries). Failed jobs stay failed.
-      attempts: 1,
-    }
+    DEFAULT_JOB_RETRY
   );
 
-  console.log(`[api] Enqueued job ${job.id} on queue "${QUEUE_NAME}"`);
+  console.log(
+    `[api] Enqueued job ${job.id} on queue "${QUEUE_NAME}" (max attempts: ${DEFAULT_JOB_RETRY.attempts})`
+  );
 
   res.status(202).json({
     jobId: job.id,
     queue: QUEUE_NAME,
     status: 'queued',
+    maxAttempts: DEFAULT_JOB_RETRY.attempts,
     trackUrl: `/notifications/${job.id}`,
     streamUrl: `/notifications/${job.id}/stream`,
   });

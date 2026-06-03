@@ -5,6 +5,7 @@ const { describeJobState } = require('./job-states');
  */
 async function formatJobForApi(job) {
   const state = await job.getState();
+  const maxAttempts = job.opts?.attempts ?? 1;
 
   const response = {
     jobId: job.id,
@@ -14,6 +15,8 @@ async function formatJobForApi(job) {
     stateDescription: describeJobState(state),
     data: job.data,
     attemptsMade: job.attemptsMade,
+    maxAttempts,
+    retriesLeft: Math.max(0, maxAttempts - job.attemptsMade),
     createdAt: job.timestamp ? new Date(job.timestamp).toISOString() : null,
     processedAt: job.processedOn
       ? new Date(job.processedOn).toISOString()

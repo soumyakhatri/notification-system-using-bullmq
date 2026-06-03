@@ -3,8 +3,6 @@ const { redisConnection } = require('../config/redis');
 const { QUEUE_NAME } = require('../queues/queue-names');
 const { notificationQueue } = require('../queues/notification.queue');
 const { formatJobForApi } = require('../jobs/format-job-response');
-
-/** jobId -> Set of open SSE response objects */
 const subscribersByJobId = new Map();
 
 function initSseResponse(res) {
@@ -76,6 +74,10 @@ const queueEvents = new QueueEvents(QUEUE_NAME, {
   connection: redisConnection,
 });
 
+queueEvents.on('waiting', async ({ jobId }) => {
+  await pushJobUpdate(jobId);
+});
+
 queueEvents.on('active', async ({ jobId }) => {
   await pushJobUpdate(jobId);
 });
@@ -83,15 +85,19 @@ queueEvents.on('active', async ({ jobId }) => {
 queueEvents.on('completed', async ({ jobId }) => {
   const payload = await getJobPayload(jobId);
   if (!payload) return;
-  // Send the job to all the clients that are subscribed to the job
   broadcast(jobId, 'done', payload);
-  // Close all the clients that are subscribed to the job
   closeClients(jobId);
 });
 
+/**
+ * Fires on each failed attempt. Job only reaches terminal "failed" when
+ * attempts are exhausted — keep SSE open until then (Phase 3 retries).
+ */
 queueEvents.on('failed', async ({ jobId }) => {
   const payload = await pushJobUpdate(jobId);
-  if (payload) {
+  if (!payload) return;
+  // payload.state === 'failed' means the job is terminal "failed" when attempts are exhausted
+  if (payload.state === 'failed') {
     broadcast(jobId, 'done', payload);
     closeClients(jobId);
   }

@@ -22,7 +22,7 @@ async function processNotification(job) {
   );
 
   console.log(
-    `[worker] Processing job ${job.id} (${job.name}) for user ${userId}`
+    `[worker] Processing job ${job.id} (${job.name}) for user ${userId} — attempt ${job.attemptsMade + 1}/${job.opts.attempts}`
   );
 
   // Simulate slow delivery (SMTP, push provider, etc.)
@@ -61,10 +61,26 @@ async function start() {
   });
 
   worker.on('failed', (job, err) => {
-    console.error(
-      `[worker] Job ${job?.id ?? 'unknown'} → failed — ${describeJobState('failed')}`
+    if (!job) {
+      console.error('[worker] Unknown job failed:', err.message);
+      return;
+    }
+
+    const maxAttempts = job.opts.attempts;
+    const isFinalFailure = job.attemptsMade >= maxAttempts;
+
+    if (isFinalFailure) {
+      console.error(
+        `[worker] Job ${job.id} → failed — all ${maxAttempts} attempts exhausted`
+      );
+      console.error(`[worker]   reason: ${err.message}`);
+      return;
+    }
+
+    console.warn(
+      `[worker] Job ${job.id} attempt ${job.attemptsMade}/${maxAttempts} failed — BullMQ will retry`
     );
-    console.error(`[worker]   reason: ${err.message}`);
+    console.warn(`[worker]   reason: ${err.message}`);
   });
 
   console.log(`[worker] Listening on queue "${QUEUE_NAME}"`);
