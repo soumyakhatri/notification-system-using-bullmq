@@ -28,7 +28,9 @@ async function processNotification(job) {
       : '';
   const scheduleNote =
     job.data?.scheduled && job.attemptsMade === 0
-      ? ` (was scheduled ${job.opts.delay}ms delay)`
+      ? job.data.sendAt
+        ? ` (scheduled for ${job.data.sendAt})`
+        : ` (was scheduled ${job.opts.delay}ms delay)`
       : '';
 
   console.log(

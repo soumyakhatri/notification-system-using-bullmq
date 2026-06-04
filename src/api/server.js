@@ -16,7 +16,7 @@ const {
   getJobRetryOptions,
   isValidBackoffType,
 } = require('../jobs/retry-options');
-const { parseScheduleDelay } = require('../jobs/delay-options');
+const { resolveJobSchedule } = require('../jobs/delay-options');
 const {
   initSseResponse,
   sendSse,
@@ -64,6 +64,7 @@ app.post('/notifications', async (req, res) => {
     simulateFailure,
     backoffType,
     delayInSeconds,
+    sendAt,
   } = req.body;
 
   if (!userId || !channel || !message) {
@@ -78,16 +79,16 @@ app.post('/notifications', async (req, res) => {
     });
   }
 
-  const parsedDelay = parseScheduleDelay(delayInSeconds);
-  if (parsedDelay.error) {
-    return res.status(400).json({ error: parsedDelay.error });
+  const schedule = resolveJobSchedule({ delayInSeconds, sendAt });
+  if (schedule.error) {
+    return res.status(400).json({ error: schedule.error });
   }
 
   const retryOptions = getJobRetryOptions(backoffType);
   const jobOptions = { ...retryOptions };
 
-  if (parsedDelay.delayMs > 0) {
-    jobOptions.delay = parsedDelay.delayMs;
+  if (schedule.delayMs > 0) {
+    jobOptions.delay = schedule.delayMs;
   }
 
   const job = await notificationQueue.add(
@@ -97,28 +98,26 @@ app.post('/notifications', async (req, res) => {
       channel,
       message,
       simulateFailure: Boolean(simulateFailure),
-      scheduled: parsedDelay.delayMs > 0,
+      scheduled: schedule.delayMs > 0,
+      sendAt: schedule.runAt,
+      scheduleType: schedule.scheduleType,
     },
     jobOptions
   );
 
-  const runAt =
-    parsedDelay.delayMs > 0
-      ? new Date(Date.now() + parsedDelay.delayMs).toISOString()
-      : null;
-
   console.log(
-    `[api] Enqueued job ${job.id} (attempts: ${retryOptions.attempts}, backoff: ${retryOptions.backoff.type}${runAt ? `, runs at ${runAt}` : ''})`
+    `[api] Enqueued job ${job.id} (attempts: ${retryOptions.attempts}, backoff: ${retryOptions.backoff.type}${schedule.runAt ? `, runs at ${schedule.runAt} (${schedule.scheduleType})` : ''})`
   );
 
   res.status(202).json({
     jobId: job.id,
     queue: QUEUE_NAME,
-    status: parsedDelay.delayMs > 0 ? 'scheduled' : 'queued',
+    status: schedule.delayMs > 0 ? 'scheduled' : 'queued',
     maxAttempts: retryOptions.attempts,
     backoff: retryOptions.backoff,
-    delayMs: parsedDelay.delayMs || undefined,
-    runAt: runAt || undefined,
+    scheduleType: schedule.scheduleType || undefined,
+    delayMs: schedule.delayMs || undefined,
+    sendAt: schedule.runAt || undefined,
     trackUrl: `/notifications/${job.id}`,
     streamUrl: `/notifications/${job.id}/stream`,
   });
