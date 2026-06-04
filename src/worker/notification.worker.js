@@ -7,6 +7,11 @@ const { Worker } = require('bullmq');
 const { verifyRedisConnection, workerConnection } = require('../config/redis');
 const { QUEUE_NAME } = require('../queues/queue-names');
 const { describeJobState } = require('../jobs/job-states');
+const {
+  WORKER_CONCURRENCY,
+  WORKER_INSTANCE_ID,
+  JOB_PROCESSING_MS,
+} = require('./worker-config');
 
 /**
  * BullMQ calls this once per job.
@@ -18,7 +23,7 @@ async function processNotification(job) {
   // While this function runs, BullMQ considers the job "active"
   const state = await job.getState();
   console.log(
-    `[worker] Job ${job.id} state=${state} — ${describeJobState(state)}`
+    `[${WORKER_INSTANCE_ID}] Job ${job.id} state=${state} — ${describeJobState(state)}`
   );
 
   const attempt = job.attemptsMade + 1;
@@ -33,12 +38,13 @@ async function processNotification(job) {
         : ` (was scheduled ${job.opts.delay}ms delay)`
       : '';
 
+  const startedAt = new Date().toISOString();
   console.log(
-    `[worker] Processing job ${job.id} (${job.name}) for user ${userId} — attempt ${attempt}/${job.opts.attempts}${scheduleNote}${retryNote}`
+    `[${WORKER_INSTANCE_ID}] START job ${job.id} at ${startedAt} — attempt ${attempt}/${job.opts.attempts}${scheduleNote}${retryNote}`
   );
 
   // Simulate slow delivery (SMTP, push provider, etc.)
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  await new Promise((resolve) => setTimeout(resolve, JOB_PROCESSING_MS));
 
   if (simulateFailure) {
     throw new Error(
@@ -47,7 +53,7 @@ async function processNotification(job) {
   }
 
   console.log(
-    `[worker] ✓ ${channel} notification delivered to ${userId}: "${message}"`
+    `[${WORKER_INSTANCE_ID}] DONE job ${job.id} — ${channel} to ${userId}: "${message}"`
   );
 }
 
@@ -57,24 +63,24 @@ async function start() {
 
   const worker = new Worker(QUEUE_NAME, processNotification, {
     connection: workerConnection,
+    /**
+     * BullMQ runs up to N jobs in parallel inside this single Node process.
+     * Phase 5 Step 2 adds a second process with the same setting.
+     */
+    concurrency: WORKER_CONCURRENCY,
   });
 
-  // Fires when a job moves from waiting → active (claimed by this worker)
   worker.on('active', (job) => {
-    console.log(
-      `[worker] Job ${job.id} → active — ${describeJobState('active')}`
-    );
+    console.log(`[${WORKER_INSTANCE_ID}] Job ${job.id} → active`);
   });
 
   worker.on('completed', (job) => {
-    console.log(
-      `[worker] Job ${job.id} → completed — ${describeJobState('completed')}`
-    );
+    console.log(`[${WORKER_INSTANCE_ID}] Job ${job.id} → completed`);
   });
 
   worker.on('failed', (job, err) => {
     if (!job) {
-      console.error('[worker] Unknown job failed:', err.message);
+      console.error(`[${WORKER_INSTANCE_ID}] Unknown job failed:`, err.message);
       return;
     }
 
@@ -83,19 +89,21 @@ async function start() {
 
     if (isFinalFailure) {
       console.error(
-        `[worker] Job ${job.id} → failed — all ${maxAttempts} attempts exhausted`
+        `[${WORKER_INSTANCE_ID}] Job ${job.id} → failed — all ${maxAttempts} attempts exhausted`
       );
-      console.error(`[worker]   reason: ${err.message}`);
+      console.error(`[${WORKER_INSTANCE_ID}]   reason: ${err.message}`);
       return;
     }
 
     console.warn(
-      `[worker] Job ${job.id} attempt ${job.attemptsMade}/${maxAttempts} failed — BullMQ will retry`
+      `[${WORKER_INSTANCE_ID}] Job ${job.id} attempt ${job.attemptsMade}/${maxAttempts} failed — will retry`
     );
-    console.warn(`[worker]   reason: ${err.message}`);
+    console.warn(`[${WORKER_INSTANCE_ID}]   reason: ${err.message}`);
   });
 
-  console.log(`[worker] Listening on queue "${QUEUE_NAME}"`);
+  console.log(
+    `[${WORKER_INSTANCE_ID}] Listening on "${QUEUE_NAME}" with concurrency ${WORKER_CONCURRENCY} (job delay ${JOB_PROCESSING_MS}ms)`
+  );
 }
 
 start().catch((err) => {
