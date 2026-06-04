@@ -221,7 +221,14 @@
 
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
-
+        
+        // Create a new date instance representing the current time
+        let sendAt = new Date(); 
+              
+        // Add 2 minutes to the current minute value
+        sendAt.setMinutes(sendAt.getMinutes() + 1); 
+              
+        console.log(sendAt);
         // Close any existing stream to prevent duplicate connections.
         closeStream();
         submitBtn.disabled = true;
@@ -234,8 +241,9 @@
           userId: form.userId.value.trim(),
           channel: form.channel.value.trim(),
           message: form.message.value.trim(),
-          simulateFailure: true, // Simulate a failure for testing
+          simulateFailure: false, // Simulate a failure for testing
           backoffType: 'exponential', // Use exponential backoff for testing
+          sendAt: sendAt, // Schedule the job for a specific time
         };
 
         try {
