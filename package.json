@@ -6,6 +6,8 @@
   "scripts": {
     "start:api": "nodemon src/api/server.js",
     "start:worker": "nodemon src/worker/notification.worker.js",
+    "start:worker:a": "nodemon src/worker/notification.worker.js worker-a",
+    "start:worker:b": "nodemon src/worker/notification.worker.js worker-b",
     "docker:redis": "docker compose up -d"
   },
   "keywords": [

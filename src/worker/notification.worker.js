@@ -104,6 +104,9 @@ async function start() {
   console.log(
     `[${WORKER_INSTANCE_ID}] Listening on "${QUEUE_NAME}" with concurrency ${WORKER_CONCURRENCY} (job delay ${JOB_PROCESSING_MS}ms)`
   );
+  console.log(
+    `[${WORKER_INSTANCE_ID}] Competing for jobs with any other worker on this queue (pid ${process.pid})`
+  );
 }
 
 start().catch((err) => {
