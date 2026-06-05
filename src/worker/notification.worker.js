@@ -62,7 +62,6 @@ async function processNotification(job) {
 }
 
 async function start() {
-  //verifyRedisConnection functionis only a startup health check.
   await verifyRedisConnection('worker');
 
   const limiter = getWorkerLimiter();
@@ -72,10 +71,6 @@ async function start() {
   };
 
   if (limiter) {
-    /**
-     * Rate limiter: max N job starts per duration (per worker instance).
-     * Jobs stay in Redis (waiting) until a slot opens — protects providers.
-     */
     workerOptions.limiter = limiter;
   }
 
@@ -121,6 +116,22 @@ async function start() {
   console.log(
     `[${WORKER_INSTANCE_ID}] Competing for jobs with any other worker on this queue (pid ${process.pid})`
   );
+
+  /**
+   * Phase 7 — graceful shutdown: finish in-flight jobs before exit.
+   * BullMQ worker.close() stops accepting new jobs and waits for active ones.
+   */
+  async function shutdown(signal) {
+    console.log(
+      `[${WORKER_INSTANCE_ID}] ${signal} received — closing worker (waiting for active jobs)...`
+    );
+    await worker.close();
+    console.log(`[${WORKER_INSTANCE_ID}] Worker closed cleanly`);
+    process.exit(0);
+  }
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
 start().catch((err) => {

@@ -188,13 +188,16 @@ async function start() {
   });
 }
 
-async function shutdown() {
+async function shutdown(signal) {
+  console.log(`[api] ${signal} received — closing BullMQ connections...`);
   await queueEvents.close();
+  await notificationQueue.close();
+  console.log('[api] Shutdown complete');
   process.exit(0);
 }
 
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 start().catch((err) => {
   console.error('[api] Failed to start:', err.message);
