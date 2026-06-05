@@ -12,6 +12,10 @@ const {
   WORKER_INSTANCE_ID,
   JOB_PROCESSING_MS,
 } = require('./worker-config');
+const {
+  getWorkerLimiter,
+  describeRateLimit,
+} = require('./rate-limit-config');
 
 /**
  * BullMQ calls this once per job.
@@ -61,14 +65,21 @@ async function start() {
   //verifyRedisConnection functionis only a startup health check.
   await verifyRedisConnection('worker');
 
-  const worker = new Worker(QUEUE_NAME, processNotification, {
+  const limiter = getWorkerLimiter();
+  const workerOptions = {
     connection: workerConnection,
-    /**
-     * BullMQ runs up to N jobs in parallel inside this single Node process.
-     * Phase 5 Step 2 adds a second process with the same setting.
-     */
     concurrency: WORKER_CONCURRENCY,
-  });
+  };
+
+  if (limiter) {
+    /**
+     * Rate limiter: max N job starts per duration (per worker instance).
+     * Jobs stay in Redis (waiting) until a slot opens — protects providers.
+     */
+    workerOptions.limiter = limiter;
+  }
+
+  const worker = new Worker(QUEUE_NAME, processNotification, workerOptions);
 
   worker.on('active', (job) => {
     console.log(`[${WORKER_INSTANCE_ID}] Job ${job.id} → active`);
@@ -103,6 +114,9 @@ async function start() {
 
   console.log(
     `[${WORKER_INSTANCE_ID}] Listening on "${QUEUE_NAME}" with concurrency ${WORKER_CONCURRENCY} (job delay ${JOB_PROCESSING_MS}ms)`
+  );
+  console.log(
+    `[${WORKER_INSTANCE_ID}] Rate limit: ${describeRateLimit(limiter)}`
   );
   console.log(
     `[${WORKER_INSTANCE_ID}] Competing for jobs with any other worker on this queue (pid ${process.pid})`
