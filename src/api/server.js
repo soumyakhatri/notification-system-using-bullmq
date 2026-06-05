@@ -135,7 +135,8 @@ app.get('/notifications/:jobId', async (req, res) => {
     return res.status(404).json({
       error: 'Job not found',
       jobId,
-      hint: 'Job may have been removed from Redis or the id is invalid',
+      hint:
+        'Job may have been auto-removed after completion/failure (see KEEP_COMPLETED_JOBS / KEEP_FAILED_JOBS), or the id is invalid',
     });
   }
 
