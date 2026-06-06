@@ -101,11 +101,20 @@ queueEvents.on('completed', async ({ jobId }) => {
 queueEvents.on('failed', async ({ jobId }) => {
   const payload = await pushJobUpdate(jobId);
   if (!payload) return;
-  // payload.state === 'failed' means the job is terminal "failed" when attempts are exhausted
   if (payload.state === 'failed') {
     broadcast(jobId, 'done', payload);
     closeClients(jobId);
   }
+});
+
+/**
+ * Job was active but lock expired — worker crashed, froze, or lost Redis connection.
+ * BullMQ will typically retry / re-assign the job.
+ */
+queueEvents.on('stalled', ({ jobId }) => {
+  console.warn(
+    `[queue-events] Job ${jobId} stalled on "${QUEUE_NAME}" — investigate worker health`
+  );
 });
 
 module.exports = {

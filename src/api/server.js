@@ -11,6 +11,7 @@ const {
   notificationQueue,
   QUEUE_NAME,
 } = require('../queues/notification.queue');
+const { getQueueMetrics } = require('../queues/queue-metrics');
 const { formatJobForApi } = require('../jobs/format-job-response');
 const {
   getJobRetryOptions,
@@ -50,6 +51,14 @@ app.use(express.static(path.join(__dirname, '../../public')));
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'notification-api' });
+});
+
+/**
+ * Ops endpoint: queue depth by job state (Phase 7 Step 3).
+ */
+app.get('/queues/notifications/metrics', async (req, res) => {
+  const metrics = await getQueueMetrics();
+  res.json(metrics);
 });
 
 /**
@@ -186,6 +195,7 @@ async function start() {
   app.listen(PORT, () => {
     console.log(`API listening on http://localhost:${PORT}`);
     console.log(`UI available at http://localhost:${PORT}/`);
+    console.log(`Queue metrics at http://localhost:${PORT}/queues/notifications/metrics`);
   });
 }
 

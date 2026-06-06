@@ -107,6 +107,16 @@ async function start() {
     console.warn(`[${WORKER_INSTANCE_ID}]   reason: ${err.message}`);
   });
 
+  /**
+   * Active job lost its lock (crash, kill -9, long GC pause).
+   * Another worker may pick it up; check metrics if this happens often.
+   */
+  worker.on('stalled', (jobId) => {
+    console.warn(
+      `[${WORKER_INSTANCE_ID}] Job ${jobId} stalled — was active but lock expired`
+    );
+  });
+
   console.log(
     `[${WORKER_INSTANCE_ID}] Listening on "${QUEUE_NAME}" with concurrency ${WORKER_CONCURRENCY} (job delay ${JOB_PROCESSING_MS}ms)`
   );
